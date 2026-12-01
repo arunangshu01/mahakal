@@ -16,3 +16,14 @@ frontend/coverage/
 .DS_Store
 .idea/
 .vscode/
+
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+credentials.json
+service-account.json
+gha-creds-*.json
+id_rsa
+id_ed25519
+private.pem
