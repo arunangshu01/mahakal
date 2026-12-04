@@ -87,3 +87,53 @@
   .command-bar button { padding: 0 14px; letter-spacing: 1px; }
   .command-bar .wake-toggle { padding: 0 6px; }
 }
+
+.command-bar .attach {
+  padding: 0 12px;
+  clip-path: none;
+  flex-shrink: 0;
+}
+.command-bar .attach svg { width: 16px; height: 16px; display: block; }
+
+.attach-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+  padding: 6px 10px;
+  border: 1px solid rgba(var(--accent-rgb), 0.35);
+  background: rgba(2, 10, 20, 0.75);
+  clip-path: var(--cut);
+  width: fit-content;
+  max-width: 100%;
+}
+.attach-preview img {
+  width: 36px;
+  height: 36px;
+  object-fit: cover;
+  border: 1px solid rgba(var(--accent-rgb), 0.4);
+}
+.attach-preview .attach-name {
+  font: 11px var(--mono);
+  letter-spacing: 1px;
+  color: rgba(var(--accent-rgb), 0.8);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 40vw;
+}
+.attach-preview button {
+  min-height: 0;
+  padding: 0 8px;
+  font: 16px var(--mono);
+  color: var(--accent);
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+.attach-error {
+  margin: 0 0 6px;
+  font: 11px var(--mono);
+  letter-spacing: 1px;
+  color: var(--gold);
+}

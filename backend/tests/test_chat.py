@@ -2,12 +2,12 @@ import base64
 
 import pytest
 
-from source.brain import brain
+from source.brain import StreamEvent, brain
 from source.storage import store
 from source.voice import voice
 from tests.conftest import TEST_USER
 from utility.errors import AllProvidersFailedError, NoProviderConfiguredError
-from utility.settings import HISTORY_LIMIT, MAX_MESSAGE_LENGTH
+from utility.settings import HISTORY_LIMIT, MAX_IMAGE_BYTES, MAX_MESSAGE_LENGTH
 
 
 def test_chat_returns_reply_and_audio(client, api_base, fake_llm, fake_voice):
@@ -58,7 +58,7 @@ def test_chat_rejects_invalid_messages(client, api_base, payload):
     (ValueError("boom"), 500),
 ])
 def test_chat_maps_provider_errors(client, api_base, monkeypatch, error, status_code):
-    def failing_generate(history, context):
+    def failing_generate(history, context, image=None):
         raise error
         yield
     monkeypatch.setattr(brain, "generate", failing_generate)
@@ -70,6 +70,40 @@ def test_chat_maps_provider_errors(client, api_base, monkeypatch, error, status_
     assert detail["error_message"].startswith("Error:")
     # A failed reply is neither saved nor counted against the guest allowance.
     assert all(not c.messages and c.guest_messages_used == 0 for c in store.conversations.values())
+
+
+PNG_1PX = base64.b64encode(
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
+).decode()
+
+
+def test_an_attached_image_reaches_the_brain(client, api_base, fake_voice, monkeypatch):
+    seen = []
+
+    def generate(history, context, image=None):
+        seen.append(image)
+        yield StreamEvent("delta", text="It is a dot.")
+    monkeypatch.setattr(brain, "generate", generate)
+
+    res = client.post(f"{api_base}/chat", json={
+        "text": "What is this?", "image": {"data": PNG_1PX, "mime_type": "image/png"},
+    })
+    assert res.status_code == 200
+    assert seen[0].data == base64.b64decode(PNG_1PX)
+    assert seen[0].mime_type == "image/png"
+    # The image is not kept in the saved conversation.
+    assert all("image" not in m for c in store.conversations.values() for m in c.messages)
+
+
+@pytest.mark.parametrize("image", [
+    {"data": PNG_1PX, "mime_type": "image/gif"},
+    {"data": "not base64!!!", "mime_type": "image/png"},
+    {"data": "", "mime_type": "image/png"},
+    {"data": base64.b64encode(b"x" * (MAX_IMAGE_BYTES + 1)).decode(), "mime_type": "image/jpeg"},
+])
+def test_chat_rejects_invalid_images(client, api_base, image):
+    res = client.post(f"{api_base}/chat", json={"text": "What is this?", "image": image})
+    assert res.status_code == 422
 
 
 def test_chat_still_replies_when_speech_fails(client, api_base, fake_llm, monkeypatch):

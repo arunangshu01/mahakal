@@ -39,6 +39,11 @@ TTS_VOICE = os.getenv('TTS_VOICE', 'en-IN-PrabhatNeural')
 MAX_MESSAGE_LENGTH = 2000
 MAX_AUDIO_BYTES = 10 * 1024 * 1024
 
+# One image may be attached to a chat message (sent to the Gemini provider only,
+# never stored). Kept small enough for a base64 field inside the JSON request.
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+IMAGE_MIME_TYPES = ('image/jpeg', 'image/png', 'image/webp')
+
 # Google sign-in. Only the OAuth client ID is needed to verify ID tokens.
 GOOGLE_CLIENT_ID = os.getenv('GOOGLE_CLIENT_ID', '')
 

@@ -17,6 +17,10 @@ export function useAssistant({ onGuestRemaining, onSignInRequired } = {}) {
   const analyserRef = useRef(null)
   const audioCtxRef = useRef(null)
   const recorderRef = useRef(null)
+  // Spoken replies arrive as one audio clip per sentence; they must play in order.
+  const audioQueueRef = useRef([])
+  const playingRef = useRef(false)
+  const streamOpenRef = useRef(false)
   const callbacksRef = useRef({ onGuestRemaining, onSignInRequired })
 
   useEffect(() => {
@@ -73,27 +77,39 @@ export function useAssistant({ onGuestRemaining, onSignInRequired } = {}) {
     return analyser
   }
 
-  const playReply = useCallback((audioB64) => {
-    if (!audioB64) {
-      setStatus('idle')
+  const pumpAudio = useCallback(function pump() {
+    if (playingRef.current) return
+    const clip = audioQueueRef.current.shift()
+    if (!clip) {
+      if (!streamOpenRef.current) setStatus('idle')
       return
     }
+    playingRef.current = true
     const ctx = audioContext()
-    const audio = new Audio(`data:audio/mpeg;base64,${audioB64}`)
+    const audio = new Audio(`data:audio/mpeg;base64,${clip}`)
     const source = ctx.createMediaElementSource(audio)
     const analyser = createAnalyser(ctx, source)
     analyser.connect(ctx.destination)
     analyserRef.current = analyser
 
     const finish = () => {
+      playingRef.current = false
       analyserRef.current = null
       source.disconnect()
-      setStatus('idle')
+      pump()
     }
     audio.onended = finish
     setStatus('speaking')
     audio.play().catch(finish)
   }, [])
+
+  const enqueueAudio = useCallback(
+    (audioB64) => {
+      if (audioB64) audioQueueRef.current.push(audioB64)
+      pumpAudio()
+    },
+    [pumpAudio],
+  )
 
   // Voice: the whole reply arrives at once and is revealed with a typewriter effect.
   const handleVoiceReply = useCallback(
@@ -104,39 +120,51 @@ export function useAssistant({ onGuestRemaining, onSignInRequired } = {}) {
         if (res.transcript) addMessage(res.transcript, 'user')
         addMessage(res.reply, 'ai', { typewriter: true })
         reportGuestRemaining(res.guest_remaining)
-        playReply(res.audio_b64)
+        streamOpenRef.current = false
+        enqueueAudio(res.audio_b64)
       } catch (error) {
         addMessage(error.message, 'ai')
         handleFailure(error)
       }
     },
-    [addMessage, handleFailure, playReply],
+    [addMessage, handleFailure, enqueueAudio],
   )
 
-  // Text: the reply streams in as it is generated; tool use (weather, search…) is shown live.
+  // Text: the reply streams in as it is generated; tool use (weather, search…) is shown live
+  // and each sentence's audio plays as soon as it arrives.
   const sendText = useCallback(
-    (text) => {
+    (text, image = null) => {
       const message = text.trim()
-      if (!message || status === 'thinking') return false
-      addMessage(message, 'user')
+      if (!message || status === 'thinking' || streamOpenRef.current) return false
+      addMessage(message, 'user', image ? { image: image.dataUrl } : {})
       setStatus('thinking')
+      streamOpenRef.current = true
       const id = addMessage('', 'ai', { streaming: true })
-      streamMessage(message, (event) => {
-        if (event.type === 'tool') updateMessage(id, () => ({ tool: event.label }))
-        if (event.type === 'delta') updateMessage(id, (msg) => ({ text: msg.text + event.text, tool: null }))
-      })
+      streamMessage(
+        message,
+        (event) => {
+          if (event.type === 'tool') updateMessage(id, () => ({ tool: event.label }))
+          if (event.type === 'delta') updateMessage(id, (msg) => ({ text: msg.text + event.text, tool: null }))
+          if (event.type === 'audio') enqueueAudio(event.audio_b64)
+        },
+        image && { data: image.data, mime_type: image.mimeType },
+      )
         .then((done) => {
           updateMessage(id, () => ({ text: done.reply, streaming: false, tool: null }))
           reportGuestRemaining(done.guest_remaining)
-          playReply(done.audio_b64)
+          streamOpenRef.current = false
+          // Backwards compatibility: a server that still sends one full clip in `done`.
+          enqueueAudio(done.audio_b64)
         })
         .catch((error) => {
           updateMessage(id, () => ({ text: error.message, streaming: false, tool: null }))
+          streamOpenRef.current = false
+          audioQueueRef.current = []
           handleFailure(error)
         })
       return true
     },
-    [addMessage, handleFailure, playReply, status, updateMessage],
+    [addMessage, enqueueAudio, handleFailure, status, updateMessage],
   )
 
   const startListening = async () => {

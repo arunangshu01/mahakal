@@ -172,6 +172,7 @@ export default function App({ skipBoot = false }) {
               <CommandBar
                 onSend={sendText}
                 disabled={status === 'thinking'}
+                imageEnabled={providers?.gemini === true}
                 wakeWord={
                   wake.supported ? { enabled: wakeEnabled, listening: wake.listening, onToggle: toggleWakeWord } : null
                 }

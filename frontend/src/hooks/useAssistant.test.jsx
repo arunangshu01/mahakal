@@ -58,6 +58,57 @@ test('shows which tool is being used while streaming', async () => {
   expect(result.current.messages.at(-1).tool).toBeNull()
 })
 
+test('plays streamed sentence audio in order', async () => {
+  const played = []
+  vi.stubGlobal('AudioContext', class {
+    destination = {}
+    resume() {}
+    createMediaElementSource() {
+      return { connect() {}, disconnect() {} }
+    }
+    createAnalyser() {
+      return { connect() {}, fftSize: 0 }
+    }
+  })
+  vi.stubGlobal('Audio', class {
+    constructor(src) {
+      this.src = src
+    }
+    play() {
+      played.push(this.src)
+      this.onended?.()
+      return Promise.resolve()
+    }
+  })
+  mockChat([
+    { type: 'delta', text: 'One. ' },
+    { type: 'audio', audio_b64: 'QUFB' },
+    { type: 'delta', text: 'Two.' },
+    { type: 'audio', audio_b64: 'QkJC' },
+    { type: 'done', reply: 'One. Two.', audio_b64: '', guest_remaining: null },
+  ])
+  const { result } = renderHook(() => useAssistant())
+
+  send(result, 'hi')
+  await waitFor(() => expect(result.current.status).toBe('idle'))
+  expect(played).toEqual(['data:audio/mpeg;base64,QUFB', 'data:audio/mpeg;base64,QkJC'])
+  vi.unstubAllGlobals()
+})
+
+test('sends an attached image with the message and shows a thumbnail', async () => {
+  mockChat([{ type: 'done', reply: 'A cat.', audio_b64: '', guest_remaining: null }])
+  const { result } = renderHook(() => useAssistant())
+  const image = { name: 'cat.png', dataUrl: 'data:image/png;base64,AAA', data: 'AAA', mimeType: 'image/png' }
+
+  act(() => {
+    result.current.sendText('what is this?', image)
+  })
+  await waitFor(() => expect(result.current.status).toBe('idle'))
+  const body = JSON.parse(fetch.mock.calls[1][1].body)
+  expect(body.image).toEqual({ data: 'AAA', mime_type: 'image/png' })
+  expect(result.current.messages[0]).toMatchObject({ from: 'user', image: image.dataUrl })
+})
+
 test('ignores blank messages', () => {
   const { result } = renderHook(() => useAssistant())
   let accepted

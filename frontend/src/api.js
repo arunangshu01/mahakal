@@ -55,7 +55,10 @@ export const signOut = () => request('/auth/logout', { method: 'POST' })
 
 export const deleteAccount = () => request('/auth/account', { method: 'DELETE' })
 
-export const sendMessage = (text) => postJson('/chat', { text, timezone: userTimezone() })
+// `image` (optional): { data: <base64>, mime_type } — one jpeg/png/webp, max ~5 MB.
+const messageBody = (text, image) => ({ text, timezone: userTimezone(), ...(image ? { image } : {}) })
+
+export const sendMessage = (text, image = null) => postJson('/chat', messageBody(text, image))
 
 export function sendRecording(blob) {
   const extension = blob.type.includes('mp4') ? 'mp4' : blob.type.includes('ogg') ? 'ogg' : 'webm'
@@ -66,20 +69,20 @@ export function sendRecording(blob) {
 }
 
 /**
- * Stream a reply. Calls `onEvent` for each server-sent event ({type: 'tool' | 'delta' | 'done'})
- * and resolves with the final `done` event.
+ * Stream a reply. Calls `onEvent` for each server-sent event
+ * ({type: 'tool' | 'delta' | 'audio' | 'done'}) and resolves with the final `done` event.
  *
  * Firebase Hosting buffers responses, so the backend hands out a short-lived token and a URL
  * that points straight at Cloud Run in production (same origin locally).
  */
-export async function streamMessage(text, onEvent = () => {}) {
+export async function streamMessage(text, onEvent = () => {}, image = null) {
   const { token, stream_url: streamUrl } = await request('/chat/stream-token', { method: 'POST' })
   let res
   try {
     res = await fetch(streamUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ text, timezone: userTimezone() }),
+      body: JSON.stringify(messageBody(text, image)),
     })
   } catch {
     throw new ApiError(UNREACHABLE, 0)

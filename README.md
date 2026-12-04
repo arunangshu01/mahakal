@@ -67,7 +67,7 @@ pip install -r requirements.txt
 cp .env.example .env     # add GROQ_API_KEY, GEMINI_API_KEY and GOOGLE_CLIENT_ID
 uvicorn app.main:app --reload
 
-# Frontend (http://localhost:5173, proxies /mahakal/api to :8000), in a second terminal
+# Frontend (http://localhost:5173, proxies /mahakal/api to :8000 — override with VITE_API_PROXY)
 cd frontend
 npm install
 npm run dev
@@ -94,8 +94,8 @@ All endpoints live under `/mahakal/api/v1`. Interactive docs: http://localhost:8
 | POST | `/auth/google` | `{"credential": "<Google ID token>"}` → signs in |
 | POST | `/auth/logout` | Signs out (guest message count is kept) |
 | DELETE | `/auth/account` | Deletes the signed-in user's profile, history and memories |
-| POST | `/chat` | `{"text": "..."}` → `{"reply", "audio_b64", "guest_remaining"}` |
-| GET | `/chat/stream` | Server-Sent Events reply stream; takes a `token` from `/chat/stream-token` |
+| POST | `/chat` | `{"text": "...", "image": {"data": "<base64>", "mime_type": "image/jpeg|png|webp"}}` (image optional, max 5 MB, Gemini only) → `{"reply", "audio_b64", "guest_remaining"}` |
+| GET | `/chat/stream` | Server-Sent Events reply stream (`tool`/`delta`/`audio`/`done` events; spoken audio is sent per sentence, in order); takes a `token` from `/chat/stream-token` |
 | POST | `/chat/stream-token` | Issues a short-lived token for `/chat/stream` |
 | POST | `/listen` | Multipart audio `file` → `{"transcript", "reply", "audio_b64", "guest_remaining"}` |
 | GET | `/conversation` | Your saved conversation history |
@@ -127,4 +127,4 @@ buffers SSE responses.
 
 - [ ] Tool calling: Spotify, file search (time, weather, Wikipedia, remember/forget already work)
 - [ ] Wake word on more browsers (currently uses Web Speech API: Chrome, Edge, Safari)
-- [ ] Custom domain
+- [x] Custom domain (https://mahakal.arunangshupramanik.com)

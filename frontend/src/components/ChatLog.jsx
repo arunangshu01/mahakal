@@ -113,7 +113,10 @@ export default function ChatLog({ messages }) {
         {messages.map((message) => (
           <article key={message.id} className={`msg ${message.from}${message.notice ? ' notice' : ''}`} aria-busy={message.streaming || undefined}>
             <span className="msg-tag">{message.from === 'ai' ? ASSISTANT_NAME : 'YOU'}</span>
-            <div className="msg-body"><MessageText message={message} /></div>
+            <div className="msg-body">
+              {message.image && <img className="msg-image" src={message.image} alt="Attached" />}
+              <MessageText message={message} />
+            </div>
             {message.from === 'ai' && !message.streaming && !message.typewriter && !message.notice && message.text && (
               <div className="msg-actions"><CopyButton text={message.text} label="Copy response" /></div>
             )}
