@@ -112,6 +112,7 @@ async def respond_stream(
     conversation = None
     speech: list[asyncio.Task] = []   # one task per sentence, in order
     pending_text = ''
+    reply_text = ''
     events = brain.stream(identity.conversation_key, text, identity.is_guest, context, image)
     try:
         async for event in iterate_in_threadpool(events):
@@ -122,6 +123,7 @@ async def respond_stream(
             else:
                 yield {'type': 'delta', 'text': event.text}
                 pending_text += event.text
+                reply_text += event.text
                 while boundary := SENTENCE_END.search(pending_text):
                     sentence, pending_text = pending_text[:boundary.end()].strip(), pending_text[boundary.end():]
                     if sentence:
@@ -130,10 +132,12 @@ async def respond_stream(
                 while speech and speech[0].done():
                     if audio_b64 := speech.pop(0).result():
                         yield {'type': 'audio', 'audio_b64': audio_b64}
-    finally:
+    except BaseException:
+        # Error or client disconnect: don't leave TTS tasks running. On the normal
+        # path they are still awaited below so their audio is not lost.
         for task in speech:
-            if not task.done():
-                task.cancel()
+            task.cancel()
+        raise
     if pending_text.strip():
         speech.append(asyncio.create_task(speak_or_silence(pending_text)))
 
@@ -142,10 +146,15 @@ async def respond_stream(
         if audio_b64:
             yield {'type': 'audio', 'audio_b64': audio_b64}
 
-    reply = conversation.messages[-1]['content']
+    if conversation is None:
+        # The provider stream ended without the saved Conversation event: still finish
+        # cleanly with the streamed text so the client never sees a dropped reply.
+        logger.warning('Stream ended without a saved conversation; reply was not persisted.')
+        yield {'type': 'done', 'reply': reply_text, 'audio_b64': '', 'guest_remaining': None}
+        return
     yield {
         'type': 'done',
-        'reply': reply,
+        'reply': conversation.messages[-1]['content'],
         'audio_b64': '',
         'guest_remaining': _guest_remaining(identity, conversation),
     }
