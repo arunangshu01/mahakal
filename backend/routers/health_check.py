@@ -2,7 +2,6 @@ from fastapi import APIRouter, status
 
 from model.base_models_health_check import HealthCheck, ProviderStatus
 from source.llm_providers import providers
-from source.spotify import spotify
 from utility.logger import Logger
 from utility.settings import GOOGLE_CLIENT_ID, STORAGE_BACKEND
 
@@ -19,7 +18,6 @@ async def health_check():
         code=200,
         providers=ProviderStatus(groq=providers.groq is not None, gemini=providers.gemini is not None),
         google_sign_in=bool(GOOGLE_CLIENT_ID),
-        spotify=spotify.configured,
         storage=STORAGE_BACKEND,
     )
     return health.model_dump()

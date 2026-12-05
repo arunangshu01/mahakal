@@ -19,7 +19,6 @@ Live at **https://mahakal.arunangshupramanik.com** once deployed (see [docs/depl
 | Frontend | React + Vite on Firebase Hosting (`frontend/`) | Free tier |
 | Database | Firestore | Free tier |
 | Secrets | Google Secret Manager | Free tier |
-| Music control | Spotify Web API (optional OAuth, per signed-in user) | Free |
 
 If Groq fails or hits its rate limit, the same request is retried on Gemini automatically.
 
@@ -103,10 +102,6 @@ All endpoints live under `/mahakal/api/v1`. Interactive docs: http://localhost:8
 | POST | `/reset` | Clears your conversation history |
 | GET | `/memories` | Your long-term memories |
 | DELETE | `/memories/{index}` | Deletes one memory |
-| GET | `/spotify/login` | Redirects a signed-in user to Spotify's consent screen |
-| GET | `/spotify/callback` | OAuth redirect target; returns to the app with `?spotify=connected\|error` |
-| GET | `/spotify/status` | `{"configured", "connected"}` for this visitor |
-| DELETE | `/spotify` | Unlinks the user's Spotify account |
 
 Errors use the shape `{"detail": {"error_message", "error_type"}}`: 401 `GuestLimitReachedError`
 when a guest must sign in, 429 when rate-limited, 502 when every AI provider failed, 503 when not configured.
@@ -126,11 +121,10 @@ app reads them at startup (`SECRETS_SOURCE=secret-manager`, see `backend/utility
 One-time setup: [docs/deploy-gcp.md](docs/deploy-gcp.md). Uptime checks and email alerts are
 created by `deploy/setup-monitoring.sh` (see the monitoring section of that guide). Streaming
 replies go directly to the Cloud Run origin (`STREAM_API_ORIGIN`) because Firebase Hosting
-buffers SSE responses. Optional Spotify playback control (OAuth, per signed-in user):
-[docs/spotify-setup.md](docs/spotify-setup.md).
+buffers SSE responses.
 
 ## Roadmap
 
-- [ ] Tool calling: file search (time, weather, Wikipedia, remember/forget, Spotify playback already work)
+- [ ] Tool calling: Spotify, file search (time, weather, Wikipedia, remember/forget already work)
 - [ ] Wake word on more browsers (currently uses Web Speech API: Chrome, Edge, Safari)
 - [x] Custom domain (https://mahakal.arunangshupramanik.com)

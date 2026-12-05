@@ -19,10 +19,8 @@ function moduleList(providers) {
   ]
 }
 
-// `spotify`: { configured, connected }, `signedIn`, `onSpotifyConnect`, `onSpotifyDisconnect`.
-export default function Modules({ status, providers, spotify, signedIn, onSpotifyConnect, onSpotifyDisconnect }) {
+export default function Modules({ status, providers }) {
   const hexLines = useMemo(() => Array.from({ length: 30 }, randomHexLine), [])
-  const showSpotify = spotify?.configured || spotify?.connected
 
   return (
     <section className="panel panel-right" aria-label="Modules">
@@ -36,29 +34,6 @@ export default function Modules({ status, providers, spotify, signedIn, onSpotif
           </li>
         ))}
       </ul>
-
-      {showSpotify && (
-        <>
-          <PanelTitle>Integrations</PanelTitle>
-          <ul className="modules">
-            <li className="module">
-              <span className="module-key">SPOTIFY</span>
-              <span className="module-name">{spotify.connected ? 'LINKED' : 'MUSIC LINK'}</span>
-              {signedIn ? (
-                <button
-                  type="button"
-                  className="module-action"
-                  onClick={spotify.connected ? onSpotifyDisconnect : onSpotifyConnect}
-                >
-                  {spotify.connected ? 'UNLINK' : 'LINK'}
-                </button>
-              ) : (
-                <span className="module-state offline">SIGN IN</span>
-              )}
-            </li>
-          </ul>
-        </>
-      )}
 
       <PanelTitle>Data Stream</PanelTitle>
       <div className={`hexstream ${status !== 'idle' ? 'fast' : ''}`} aria-hidden="true">

@@ -12,12 +12,6 @@ SECRET_ENV_VARS = {
     'SESSION_SECRET': 'session-secret',
 }
 
-# Optional integrations: a missing secret disables the feature, it must not stop startup.
-OPTIONAL_SECRET_ENV_VARS = {
-    'SPOTIFY_CLIENT_ID': 'spotify-client-id',
-    'SPOTIFY_CLIENT_SECRET': 'spotify-client-secret',
-}
-
 
 class SecretLoadError(RuntimeError):
     """Raised when secrets cannot be read from Secret Manager at startup."""
@@ -32,13 +26,10 @@ def load_secrets_into_environment(project: str, client=None) -> list[str]:
     Returns the names of the variables that were loaded.
     """
     missing = {env: secret for env, secret in SECRET_ENV_VARS.items() if not os.getenv(env)}
-    optional_missing = {env: s for env, s in OPTIONAL_SECRET_ENV_VARS.items() if not os.getenv(env)}
-    if not missing and not optional_missing:
+    if not missing:
         return []
     if not project:
-        if missing:
-            raise SecretLoadError('GOOGLE_CLOUD_PROJECT must be set to read secrets from Secret Manager.')
-        return []
+        raise SecretLoadError('GOOGLE_CLOUD_PROJECT must be set to read secrets from Secret Manager.')
 
     if client is None:
         from google.cloud import secretmanager
@@ -55,16 +46,5 @@ def load_secrets_into_environment(project: str, client=None) -> list[str]:
 
     if failed:
         raise SecretLoadError(f"Could not read secrets from Secret Manager: {'; '.join(failed)}")
-    if loaded:
-        logger.info(f"Loaded {', '.join(loaded)} from Secret Manager.")
-
-    for env, secret in optional_missing.items():
-        try:
-            response = client.access_secret_version(
-                name=f"projects/{project}/secrets/{secret}/versions/latest"
-            )
-            os.environ[env] = response.payload.data.decode('utf-8').strip()
-            loaded.append(env)
-        except Exception as e:
-            logger.warning(f"Optional secret {secret} not loaded ({type(e).__name__}: {e}); feature stays off.")
+    logger.info(f"Loaded {', '.join(loaded)} from Secret Manager.")
     return loaded

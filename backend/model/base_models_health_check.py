@@ -11,5 +11,4 @@ class HealthCheck(BaseModel):
     code: int
     providers: ProviderStatus
     google_sign_in: bool
-    spotify: bool
     storage: str

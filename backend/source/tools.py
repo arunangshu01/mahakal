@@ -8,7 +8,6 @@ import httpx
 from google.genai import types
 
 from source.llm_providers import providers
-from source.spotify import SpotifyError, spotify
 from source.storage import ConversationStore
 from utility.logger import Logger
 from utility.settings import (
@@ -38,9 +37,6 @@ TOOL_LABELS = {
     'search_web': 'Searching current web sources',
     'remember': 'Saving to memory',
     'forget': 'Updating memory',
-    'play_on_spotify': 'Talking to Spotify',
-    'control_spotify': 'Talking to Spotify',
-    'now_playing_spotify': 'Talking to Spotify',
 }
 
 
@@ -109,35 +105,6 @@ MEMORY_TOOLS = [
     ),
 ]
 
-# Offered only to signed-in users and only when the server has Spotify credentials.
-SPOTIFY_TOOLS = [
-    _function(
-        'play_on_spotify',
-        "Play a song, album, artist or playlist on the user's connected Spotify account. "
-        "Use when the user asks to listen to or play music.",
-        {'query': {'type': 'string', 'description': 'What to play, e.g. "Hanuman Chalisa" or "lofi beats"'}},
-        ['query'],
-    ),
-    _function(
-        'control_spotify',
-        "Control playback on the user's connected Spotify account (resume, pause, skip tracks).",
-        {
-            'action': {
-                'type': 'string',
-                'enum': ['play', 'pause', 'next', 'previous'],
-                'description': 'play = resume, pause, next = skip forward, previous = skip back',
-            }
-        },
-        ['action'],
-    ),
-    _function(
-        'now_playing_spotify',
-        "Get the track currently playing on the user's connected Spotify account.",
-        {},
-        [],
-    ),
-]
-
 
 class Tools:
     """Tool definitions for the LLM and their implementations."""
@@ -151,8 +118,7 @@ class Tools:
 
     @staticmethod
     def definitions(context: ToolContext) -> list[dict]:
-        signed_in = BASE_TOOLS + MEMORY_TOOLS if context.user_id else BASE_TOOLS
-        return signed_in + (SPOTIFY_TOOLS if context.user_id and spotify.configured else [])
+        return BASE_TOOLS + (MEMORY_TOOLS if context.user_id else [])
 
     def run(self, name: str, raw_arguments: str, context: ToolContext) -> str:
         """Run a tool and return its result as a JSON string. Never raises: errors go back to the model."""
@@ -163,9 +129,6 @@ class Tools:
             'search_web': self.search_web,
             'remember': self.remember,
             'forget': self.forget,
-            'play_on_spotify': self.play_on_spotify,
-            'control_spotify': self.control_spotify,
-            'now_playing_spotify': self.now_playing_spotify,
         }
         try:
             arguments = json.loads(raw_arguments or '{}')
@@ -285,66 +248,6 @@ class Tools:
             self.conversations.save_memories(context.user_id, memories)
             context.memories = memories
         return {'saved': fact, 'total_memories': len(memories)}
-
-    def _spotify_api(self, context: ToolContext, method: str, path: str, **kwargs) -> httpx.Response:
-        """One Spotify Web API call; raises SpotifyError with a user-readable reason."""
-        if not context.user_id:
-            raise SpotifyError('Spotify needs a signed-in user.')
-        try:
-            response = spotify.api(context.user_id, method, path, **kwargs)
-        except SpotifyError as e:
-            if 'not connected' in str(e):
-                raise SpotifyError('Spotify is not connected. Link it from the Modules panel.')
-            raise
-        if response.status_code in (200, 204):
-            return response
-        if response.status_code == 401:
-            raise SpotifyError('The Spotify session expired. Reconnect it from the Modules panel.')
-        if response.status_code == 403:
-            raise SpotifyError('Spotify Premium is required to control playback.')
-        if response.status_code == 404:
-            raise SpotifyError('No active Spotify device. Open Spotify on a phone or computer first.')
-        raise SpotifyError(f'Spotify request failed ({response.status_code}).')
-
-    def play_on_spotify(self, context: ToolContext, query: str) -> dict:
-        search = self._spotify_api(
-            context, 'GET', '/search',
-            params={'q': query, 'type': 'track,album,playlist,artist', 'limit': 1},
-        ).json()
-        for kind in ('tracks', 'albums', 'playlists', 'artists'):
-            items = (search.get(kind) or {}).get('items') or []
-            if items:
-                item = items[0]
-                body = {'uris': [item['uri']]} if kind == 'tracks' else {'context_uri': item['uri']}
-                self._spotify_api(context, 'PUT', '/me/player/play', json=body)
-                name = item.get('name', query)
-                artists = ', '.join(a['name'] for a in item.get('artists', []))
-                return {'playing': name, 'artist': artists, 'kind': kind.rstrip('s')}
-        return {'error': f'Nothing on Spotify matched {query!r}.'}
-
-    def control_spotify(self, context: ToolContext, action: str) -> dict:
-        endpoints = {
-            'play': ('PUT', '/me/player/play'),
-            'pause': ('PUT', '/me/player/pause'),
-            'next': ('POST', '/me/player/next'),
-            'previous': ('POST', '/me/player/previous'),
-        }
-        if action not in endpoints:
-            return {'error': f'Unknown Spotify action: {action}.'}
-        method, path = endpoints[action]
-        self._spotify_api(context, method, path)
-        return {'action': action, 'done': True}
-
-    def now_playing_spotify(self, context: ToolContext) -> dict:
-        response = self._spotify_api(context, 'GET', '/me/player/currently-playing')
-        if response.status_code == 204 or not response.content:
-            return {'playing': False}
-        item = (response.json() or {}).get('item') or {}
-        return {
-            'playing': (response.json() or {}).get('is_playing', False),
-            'track': item.get('name'),
-            'artist': ', '.join(a['name'] for a in item.get('artists', [])),
-        }
 
     def forget(self, context: ToolContext, fact: str) -> dict:
         if not context.user_id:

@@ -9,8 +9,6 @@ import {
   getHealth,
   getMemories,
   getSession,
-  getSpotifyStatus,
-  disconnectSpotify,
   isSignInRequired,
   resetConversation,
   sendMessage,
@@ -124,8 +122,6 @@ describe('history, memories and account', () => {
     ['deleteMemory', () => deleteMemory(2), '/memories/2', { method: 'DELETE' }],
     ['clearMemories', () => clearMemories(), '/memories', { method: 'DELETE' }],
     ['deleteAccount', () => deleteAccount(), '/auth/account', { method: 'DELETE' }],
-    ['getSpotifyStatus', () => getSpotifyStatus(), '/spotify/status', undefined],
-    ['disconnectSpotify', () => disconnectSpotify(), '/spotify', { method: 'DELETE' }],
   ])('%s calls %s', async (_, call, path, options) => {
     fetch.mockResolvedValue(jsonResponse(200, {}))
     await call()
