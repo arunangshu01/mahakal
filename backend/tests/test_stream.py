@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import json
 
@@ -80,6 +81,23 @@ def test_a_sentence_tts_failure_is_skipped_without_losing_order(client, api_base
     audios = [base64.b64decode(e["audio_b64"]) for e in events if e["type"] == "audio"]
     assert audios == [b"mp3:First.", b"mp3:Third."]
     assert events[-1]["reply"] == "First. Second. Third."
+
+
+def test_slow_tts_is_not_cancelled_when_generation_finishes(client, api_base, monkeypatch):
+    # Regression: TTS tasks still running when the LLM stream ends must be awaited,
+    # not cancelled — otherwise the `done` event is lost and the client reports a cut-off reply.
+    async def speak(self, text):
+        await asyncio.sleep(0.05)
+        return b"mp3:" + text.encode()
+    monkeypatch.setattr(type(voice), "speak", speak)
+
+    def generate(history, context, image=None):
+        yield StreamEvent("delta", text="One. Two.")
+    monkeypatch.setattr(brain, "generate", generate)
+
+    events = events_from(client.post(f"{api_base}/chat/stream", json={"text": "hi"}))
+    assert [e["type"] for e in events] == ["delta", "audio", "audio", "done"]
+    assert events[-1]["reply"] == "One. Two."
 
 
 def test_tool_use_is_reported(client, api_base, fake_voice, monkeypatch):
