@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from source.brain import EMPTY_REPLY, Brain, StreamEvent
+from source.brain import EMPTY_REPLY, IMAGE_UNSUPPORTED_REPLY, Brain, ImageInput, StreamEvent
 from source.llm_providers import LLMProviders
 from source.storage import MemoryStore
 from source.tools import ToolContext
@@ -55,8 +55,8 @@ def make_brain(groq=None, gemini=None):
     return Brain(llm, MemoryStore(), FakeTools())
 
 
-def collect(brain, history=None, context=None):
-    return list(brain.generate(history or [{"role": "user", "content": "hi"}], context or ToolContext()))
+def collect(brain, history=None, context=None, image=None):
+    return list(brain.generate(history or [{"role": "user", "content": "hi"}], context or ToolContext(), image))
 
 
 def test_current_stats_are_searched_before_answering():
@@ -169,6 +169,50 @@ def test_raises_when_all_providers_fail(monkeypatch):
 def test_raises_when_no_provider_is_configured():
     with pytest.raises(NoProviderConfiguredError):
         collect(make_brain())
+
+
+IMAGE = ImageInput(b"fake-png-bytes", "image/png")
+
+
+def test_images_go_straight_to_gemini_even_when_groq_is_configured(monkeypatch):
+    brain = make_brain(groq=FakeGroq([chunk("from groq")]), gemini=object())
+    monkeypatch.setattr(brain, "_ask_gemini", lambda client, history, context, image=None: "a square dot")
+    assert collect(brain, image=IMAGE) == [StreamEvent("delta", "a square dot")]
+    assert not brain.llm.groq.requests
+
+
+def test_the_image_is_attached_to_the_last_user_message():
+    captured = {}
+    client = SimpleNamespace(models=SimpleNamespace(
+        generate_content=lambda **kwargs: captured.update(kwargs) or SimpleNamespace(text="a dot")
+    ))
+    brain = make_brain(gemini=client)
+    history = [{"role": "user", "content": "hi"}, {"role": "model", "content": "Namaste"},
+               {"role": "user", "content": "what is this?"}]
+    collect(brain, history, image=IMAGE)
+
+    contents = captured["contents"]
+    image_parts = contents[-1].parts
+    assert len(image_parts) == 2
+    assert image_parts[0].inline_data.data == IMAGE.data
+    assert image_parts[0].inline_data.mime_type == "image/png"
+    assert image_parts[1].text == "what is this?"
+    assert contents[0].parts[0].text == "hi"  # earlier turns carry no image
+
+
+def test_images_are_not_supported_without_gemini():
+    groq = FakeGroq([chunk("answer")])
+    events = collect(make_brain(groq=groq), image=IMAGE)
+    assert events == [StreamEvent("delta", IMAGE_UNSUPPORTED_REPLY)]
+    assert not groq.requests
+
+
+def test_a_gemini_image_failure_is_an_error_not_a_text_only_answer():
+    brain = make_brain(gemini=SimpleNamespace(models=SimpleNamespace(
+        generate_content=lambda **kwargs: (_ for _ in ()).throw(RuntimeError("vision down"))
+    )))
+    with pytest.raises(AllProvidersFailedError):
+        collect(brain, image=IMAGE)
 
 
 def test_saves_the_turn_and_uses_a_fallback_for_empty_replies():

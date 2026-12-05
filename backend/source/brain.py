@@ -26,6 +26,18 @@ from utility.settings import (
 logger = Logger(__name__)
 
 EMPTY_REPLY = "I'm not sure how to answer that. Could you rephrase?"
+IMAGE_UNSUPPORTED_REPLY = (
+    "I can't look at images right now — image questions need the Gemini provider, "
+    "which isn't configured on this server. Describe it in text and I'll do my best."
+)
+
+
+@dataclass
+class ImageInput:
+    """An image attached to a chat message: raw bytes plus its MIME type."""
+
+    data: bytes
+    mime_type: str
 
 
 @dataclass
@@ -51,9 +63,10 @@ class Brain:
         user_text: str,
         count_as_guest_message: bool = False,
         context: Optional[ToolContext] = None,
+        image: Optional[ImageInput] = None,
     ) -> Conversation:
         """Generate a full reply and save the turn. Returns the updated conversation."""
-        events = self.stream(conversation_key, user_text, count_as_guest_message, context)
+        events = self.stream(conversation_key, user_text, count_as_guest_message, context, image)
         return next(event for event in events if isinstance(event, Conversation))
 
     def stream(
@@ -62,12 +75,13 @@ class Brain:
         user_text: str,
         count_as_guest_message: bool = False,
         context: Optional[ToolContext] = None,
+        image: Optional[ImageInput] = None,
     ) -> Iterator[Union[StreamEvent, Conversation]]:
         """Yield StreamEvents as the reply is generated, then the saved Conversation."""
         conversation = self.conversations.load(conversation_key)
         history = [*conversation.messages, {'role': 'user', 'content': user_text}]
         parts = []
-        for event in self.generate(history, context or ToolContext()):
+        for event in self.generate(history, context or ToolContext(), image):
             if event.type == 'delta':
                 parts.append(event.text)
             yield event
@@ -80,7 +94,9 @@ class Brain:
         self.conversations.save(conversation_key, conversation)
         yield conversation
 
-    def generate(self, history: list[dict], context: ToolContext) -> Iterator[StreamEvent]:
+    def generate(
+        self, history: list[dict], context: ToolContext, image: Optional[ImageInput] = None
+    ) -> Iterator[StreamEvent]:
         """Groq (streaming, with tools) first; Gemini (plain answer) if Groq fails before replying."""
         groq, gemini = self.llm.groq, self.llm.gemini
         if groq is None and gemini is None:
@@ -116,6 +132,21 @@ class Brain:
                 source_note = '\n\nSources: ' + ' · '.join(
                     f"[{i}](<{source['url']}>)" for i, source in enumerate(sources, 1)
                 )
+
+        # Images are understood by Gemini only. If Gemini isn't configured the request
+        # degrades to a spoken "not supported" answer instead of ignoring the image.
+        if image is not None:
+            if gemini is None:
+                yield StreamEvent('delta', text=IMAGE_UNSUPPORTED_REPLY)
+                return
+            try:
+                yield StreamEvent('delta', text=self._ask_gemini(gemini, history, context, image))
+                if source_note:
+                    yield StreamEvent('delta', text=source_note)
+                return
+            except Exception as e:
+                logger.warning(f"Gemini vision chat failed ({type(e).__name__}: {e})")
+                raise AllProvidersFailedError('The image provider failed for chat.') from e
 
         last_error: Optional[Exception] = None
         if groq is not None:
@@ -204,15 +235,26 @@ class Brain:
                 result = self.tools.run(call['name'], call['arguments'], context)
                 messages.append({'role': 'tool', 'tool_call_id': call['id'], 'content': result})
 
-    def _ask_gemini(self, client: genai.Client, history: list[dict], context: ToolContext) -> str:
+    def _ask_gemini(
+        self,
+        client: genai.Client,
+        history: list[dict],
+        context: ToolContext,
+        image: Optional[ImageInput] = None,
+    ) -> str:
+        last = len(history) - 1
         response = client.models.generate_content(
             model=GEMINI_MODEL,
             contents=[
                 types.Content(
                     role='user' if message['role'] == 'user' else 'model',
-                    parts=[types.Part(text=message['content'])],
+                    parts=(
+                        [types.Part.from_bytes(data=image.data, mime_type=image.mime_type)]
+                        if image is not None and i == last and message['role'] == 'user'
+                        else []
+                    ) + [types.Part(text=message['content'])],
                 )
-                for message in history
+                for i, message in enumerate(history)
             ],
             config=types.GenerateContentConfig(system_instruction=self.system_prompt(context), temperature=0.6),
         )

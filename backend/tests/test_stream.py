@@ -1,6 +1,8 @@
+import base64
 import json
 
 from source.brain import StreamEvent, brain
+from source.voice import voice
 from utility.settings import GUEST_MESSAGE_LIMIT
 
 
@@ -31,10 +33,11 @@ def test_streams_deltas_then_done_with_a_bearer_token(client, api_base, fake_llm
     assert res.status_code == 200
     assert res.headers["content-type"].startswith("text/event-stream")
     events = events_from(res)
-    assert [e["type"] for e in events] == ["delta", "delta", "done"]
+    assert [e["type"] for e in events] == ["delta", "delta", "audio", "done"]
     assert "".join(e["text"] for e in events if e["type"] == "delta") == "echo: Namaste"
+    assert base64.b64decode(events[-2]["audio_b64"]) == b"mp3:echo: Namaste"
     assert events[-1]["reply"] == "echo: Namaste"
-    assert events[-1]["audio_b64"]
+    assert events[-1]["audio_b64"] == ""  # audio is streamed per sentence via `audio` events
     assert events[-1]["guest_remaining"] == GUEST_MESSAGE_LIMIT - 1
     # The message counts against the same guest that requested the token.
     assert client.get(f"{api_base}/auth/me").json()["guest"]["remaining"] == GUEST_MESSAGE_LIMIT - 1
@@ -45,8 +48,42 @@ def test_streaming_also_works_with_the_session_cookie(client, api_base, fake_llm
     assert events_from(res)[-1]["type"] == "done"
 
 
+def test_speech_is_streamed_sentence_by_sentence_in_order(client, api_base, fake_voice, monkeypatch):
+    def generate(history, context, image=None):
+        yield StreamEvent("delta", text="First sentence. ")
+        yield StreamEvent("delta", text="Second one!")
+        yield StreamEvent("delta", text=" Trailing part")
+    monkeypatch.setattr(brain, "generate", generate)
+
+    events = events_from(client.post(f"{api_base}/chat/stream", json={"text": "hi"}))
+    audios = [e["audio_b64"] for e in events if e["type"] == "audio"]
+    assert [base64.b64decode(a) for a in audios] == [
+        b"mp3:First sentence.",
+        b"mp3:Second one!",
+        b"mp3:Trailing part",
+    ]
+    assert events[-1]["type"] == "done"
+
+
+def test_a_sentence_tts_failure_is_skipped_without_losing_order(client, api_base, monkeypatch):
+    async def speak(self, text):
+        if "Second" in text:
+            raise ConnectionError("tts down")
+        return b"mp3:" + text.encode()
+    monkeypatch.setattr(type(voice), "speak", speak)
+
+    def generate(history, context, image=None):
+        yield StreamEvent("delta", text="First. Second. Third.")
+    monkeypatch.setattr(brain, "generate", generate)
+
+    events = events_from(client.post(f"{api_base}/chat/stream", json={"text": "hi"}))
+    audios = [base64.b64decode(e["audio_b64"]) for e in events if e["type"] == "audio"]
+    assert audios == [b"mp3:First.", b"mp3:Third."]
+    assert events[-1]["reply"] == "First. Second. Third."
+
+
 def test_tool_use_is_reported(client, api_base, fake_voice, monkeypatch):
-    def generate(history, context):
+    def generate(history, context, image=None):
         yield StreamEvent("tool", name="get_weather")
         yield StreamEvent("delta", text="Sunny.")
     monkeypatch.setattr(brain, "generate", generate)
@@ -88,7 +125,7 @@ def test_guest_limit_is_checked_before_streaming(client, api_base, fake_llm, fak
 def test_failures_during_the_stream_become_an_error_event(client, api_base, monkeypatch):
     from utility.errors import AllProvidersFailedError
 
-    def generate(history, context):
+    def generate(history, context, image=None):
         raise AllProvidersFailedError("down")
         yield
     monkeypatch.setattr(brain, "generate", generate)

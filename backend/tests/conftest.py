@@ -56,7 +56,7 @@ def fake_llm(monkeypatch):
     from source.brain import StreamEvent
     seen = []
 
-    def fake_generate(history, context):
+    def fake_generate(history, context, image=None):
         seen.append(context)
         yield StreamEvent("delta", text="echo: ")
         yield StreamEvent("delta", text=history[-1]["content"])

@@ -3,9 +3,10 @@ import json
 from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.responses import StreamingResponse
 
-from model.base_models_chat import ChatRequest, ChatResponse, StreamTokenResponse
+from model.base_models_chat import ChatImage, ChatRequest, ChatResponse, StreamTokenResponse
 from model.base_models_errors import ErrorResponse
 from source.assistant import check_message_allowed, respond, respond_stream
+from source.brain import ImageInput
 from utility.errors import assistant_error
 from utility.identity import Identity, client_ip, get_identity, get_stream_identity
 from utility.logger import Logger
@@ -16,6 +17,10 @@ logger = Logger(__name__)
 
 router = APIRouter(tags=["Chat"])
 
+
+def _image(image: ChatImage | None) -> ImageInput | None:
+    return ImageInput(data=image.to_bytes(), mime_type=image.mime_type) if image else None
+
 ERROR_RESPONSES = {code: {"model": ErrorResponse} for code in (401, 429, 500, 502, 503)}
 
 
@@ -24,7 +29,7 @@ async def chat(chat_request: ChatRequest, request: Request, identity: Identity =
     """Text in, the complete reply text and spoken audio out. Guests get a few free messages."""
     try:
         check_message_allowed(identity, client_ip(request))
-        result = await respond(identity, chat_request.text, chat_request.timezone)
+        result = await respond(identity, chat_request.text, chat_request.timezone, _image(chat_request.image))
     except Exception as e:
         logger.error(f"Chat failed ({type(e).__name__}: {e})")
         raise assistant_error(e)
@@ -64,8 +69,9 @@ async def chat_stream(
 ):
     """Like /chat, but streams the reply as server-sent events while it is generated.
 
-    Events: `tool` (a tool is being used), `delta` (next piece of text), `done` (full reply, audio,
-    guest_remaining) or `error` (error_message, error_type).
+    Events: `tool` (a tool is being used), `delta` (next piece of text), `audio` (spoken audio
+    for one reply sentence, in reply order), `done` (full reply, guest_remaining) or
+    `error` (error_message, error_type).
     """
     try:
         check_message_allowed(identity, client_ip(request))
@@ -74,7 +80,9 @@ async def chat_stream(
 
     async def events():
         try:
-            async for event in respond_stream(identity, chat_request.text, chat_request.timezone):
+            async for event in respond_stream(
+                identity, chat_request.text, chat_request.timezone, _image(chat_request.image)
+            ):
                 yield _sse(event)
         except Exception as e:
             logger.error(f"Streaming chat failed ({type(e).__name__}: {e})")
