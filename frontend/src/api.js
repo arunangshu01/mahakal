@@ -120,3 +120,11 @@ export const getMemories = () => request('/memories')
 export const deleteMemory = (index) => request(`/memories/${index}`, { method: 'DELETE' })
 
 export const clearMemories = () => request('/memories', { method: 'DELETE' })
+
+// Spotify OAuth is a browser navigation, not a fetch: the flow ends back at the app
+// with ?spotify=connected|error.
+export const SPOTIFY_LOGIN_URL = `${API_BASE}/spotify/login`
+
+export const getSpotifyStatus = () => request('/spotify/status')
+
+export const disconnectSpotify = () => request('/spotify', { method: 'DELETE' })

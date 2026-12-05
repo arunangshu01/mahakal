@@ -265,6 +265,16 @@
 .module-state.online { color: #5dffa0; text-shadow: 0 0 8px rgba(93, 255, 160, 0.6); }
 .module-state.offline { color: #ff5a5a; }
 .module-state.checking { color: var(--gold); animation: blink 1s ease-in-out infinite; }
+.module-action {
+  font: inherit;
+  letter-spacing: 1px;
+  color: var(--accent);
+  border: 1px solid rgba(var(--accent-rgb), 0.45);
+  background: transparent;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+.module-action:hover { background: rgba(var(--accent-rgb), 0.15); }
 .hexstream {
   height: 130px;
   overflow: hidden;

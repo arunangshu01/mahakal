@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Protocol
+from typing import Optional, Protocol
 
 from utility.logger import Logger
 from utility.settings import (
@@ -30,6 +30,12 @@ class ConversationStore(Protocol):
 
     def save_memories(self, user_id: str, memories: list[str]) -> None: ...
 
+    def save_spotify(self, user_id: str, tokens: dict) -> None: ...
+
+    def load_spotify(self, user_id: str) -> Optional[dict]: ...
+
+    def delete_spotify(self, user_id: str) -> None: ...
+
     def delete_user(self, user_id: str) -> None: ...
 
 
@@ -40,6 +46,7 @@ class MemoryStore:
         self.conversations: dict[str, Conversation] = {}
         self.users: dict[str, dict] = {}
         self.memories: dict[str, list[str]] = {}
+        self.spotify: dict[str, dict] = {}
 
     def load(self, key: str) -> Conversation:
         stored = self.conversations.get(key)
@@ -57,15 +64,27 @@ class MemoryStore:
     def save_memories(self, user_id: str, memories: list[str]) -> None:
         self.memories[user_id] = list(memories)
 
+    def save_spotify(self, user_id: str, tokens: dict) -> None:
+        self.spotify[user_id] = dict(tokens)
+
+    def load_spotify(self, user_id: str) -> Optional[dict]:
+        stored = self.spotify.get(user_id)
+        return dict(stored) if stored else None
+
+    def delete_spotify(self, user_id: str) -> None:
+        self.spotify.pop(user_id, None)
+
     def delete_user(self, user_id: str) -> None:
         self.users.pop(user_id, None)
         self.memories.pop(user_id, None)
+        self.spotify.pop(user_id, None)
         self.conversations.pop(f"user_{user_id}", None)
 
     def clear(self) -> None:
         self.conversations.clear()
         self.users.clear()
         self.memories.clear()
+        self.spotify.clear()
 
 
 class FirestoreStore:
@@ -107,6 +126,20 @@ class FirestoreStore:
 
     def save_memories(self, user_id: str, memories: list[str]) -> None:
         self._db.collection('users').document(user_id).set({'memories': memories}, merge=True)
+
+    def save_spotify(self, user_id: str, tokens: dict) -> None:
+        self._db.collection('users').document(user_id).set({'spotify': tokens}, merge=True)
+
+    def load_spotify(self, user_id: str) -> Optional[dict]:
+        data = self._db.collection('users').document(user_id).get().to_dict() or {}
+        tokens = data.get('spotify')
+        return dict(tokens) if isinstance(tokens, dict) and tokens else None
+
+    def delete_spotify(self, user_id: str) -> None:
+        from google.cloud import firestore
+        self._db.collection('users').document(user_id).set(
+            {'spotify': firestore.DELETE_FIELD}, merge=True
+        )
 
     def delete_user(self, user_id: str) -> None:
         self._db.collection('conversations').document(f"user_{user_id}").delete()

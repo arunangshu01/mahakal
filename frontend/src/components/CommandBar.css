@@ -87,6 +87,15 @@
   .command-bar button { padding: 0 14px; letter-spacing: 1px; }
   .command-bar .wake-toggle { padding: 0 6px; }
 }
+/* Very narrow screens: icon-only wake toggle so the input keeps a usable width. */
+@media (max-width: 380px) {
+  .command-bar { gap: 4px; padding-right: 4px; }
+  .command-bar button { padding: 0 10px; }
+  .command-bar .wake-toggle { padding: 0 8px; font-size: 0; }
+  .command-bar .wake-toggle span { font-size: 12px; }
+  .command-bar .attach { padding: 0 8px; }
+  .command-bar .transmit { padding: 0 8px; letter-spacing: 0; }
+}
 
 .command-bar .attach {
   padding: 0 12px;

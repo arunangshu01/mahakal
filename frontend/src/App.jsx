@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { getConversation } from './api'
+import { API_BASE, disconnectSpotify, getConversation, getSpotifyStatus } from './api'
 import AccountDialog from './components/AccountDialog'
 import Background from './components/Background'
 import BootSequence from './components/BootSequence'
@@ -57,6 +57,7 @@ export default function App({ skipBoot = false }) {
   const [accountOpen, setAccountOpen] = useState(false)
   const [wakeEnabled, setWakeEnabled] = useState(loadWakePreference)
   const [fxOn, setFxOn] = useState(loadFxPreference)
+  const [spotify, setSpotify] = useState({ configured: false, connected: false })
 
   const auth = useAuth()
   const providers = useHealth()
@@ -120,6 +121,49 @@ export default function App({ skipBoot = false }) {
       .catch(() => {})
   }, [visitor, showHistory])
 
+  // The Spotify OAuth callback returns here with ?spotify=connected|error.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const outcome = params.get('spotify')
+    if (!outcome) return
+    window.history.replaceState({}, '', window.location.pathname)
+    notify(
+      outcome === 'connected'
+        ? 'Spotify connected. You can ask me to play music on it.'
+        : 'Spotify connection failed. Try again from the Modules panel.',
+    )
+    if (outcome === 'connected' && auth.user) {
+      getSpotifyStatus().then(setSpotify).catch(() => {})
+    }
+  }, [notify, auth.user])
+
+  // Refresh the linked state whenever the signed-in user changes. The status
+  // endpoint is public; for guests it just reports connected:false.
+  useEffect(() => {
+    let cancelled = false
+    getSpotifyStatus()
+      .then(
+        (res) =>
+          !cancelled &&
+          setSpotify({ configured: Boolean(res?.configured), connected: Boolean(res?.connected) }),
+      )
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [auth.user])
+
+  const connectSpotify = useCallback(() => window.location.assign(`${API_BASE}/spotify/login`), [])
+  const unlinkSpotify = useCallback(async () => {
+    try {
+      await disconnectSpotify()
+      setSpotify((s) => ({ ...s, connected: false }))
+      notify('Spotify unlinked.')
+    } catch {
+      notify('Could not unlink Spotify. Try again.')
+    }
+  }, [notify])
+
   const closeSignIn = useCallback(() => setSignInReason(null), [])
   const closeAccount = useCallback(() => setAccountOpen(false), [])
   const handleCredential = useCallback(
@@ -154,7 +198,14 @@ export default function App({ skipBoot = false }) {
 
           <div id="hud-panels" className={`hud-panels ${hudOpen ? 'open' : ''}`}>
             <Diagnostics status={status} />
-            <Modules status={status} providers={providers} />
+            <Modules
+              status={status}
+              providers={providers}
+              spotify={{ configured: Boolean(providers?.spotify) || spotify.configured, connected: spotify.connected }}
+              signedIn={Boolean(auth.user)}
+              onSpotifyConnect={connectSpotify}
+              onSpotifyDisconnect={unlinkSpotify}
+            />
           </div>
           {hudOpen && <div className="hud-backdrop" onClick={() => setHudOpen(false)} aria-hidden="true" />}
 

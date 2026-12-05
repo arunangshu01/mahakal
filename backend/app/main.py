@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from routers import auth, chat, conversation, health_check, listen, memories
+from routers import auth, chat, conversation, health_check, listen, memories, spotify
 from utility.logger import Logger
 from utility.settings import (
     API_COMMON_PREFIX,
@@ -42,6 +42,10 @@ tags_metadata = [
     {
         "name": "Memory",
         "description": "Long-term facts remembered about a signed-in user"
+    },
+    {
+        "name": "Spotify",
+        "description": "Optional OAuth link to the signed-in user's Spotify account"
     }
 ]
 
@@ -61,6 +65,7 @@ app.include_router(chat.router, prefix=API_COMMON_PREFIX)
 app.include_router(listen.router, prefix=API_COMMON_PREFIX)
 app.include_router(conversation.router, prefix=API_COMMON_PREFIX)
 app.include_router(memories.router, prefix=API_COMMON_PREFIX)
+app.include_router(spotify.router, prefix=API_COMMON_PREFIX)
 
 app.add_middleware(
     CORSMiddleware,
