@@ -10,7 +10,8 @@ At https://developer.spotify.com/dashboard → **Create app**:
 
 - Any name/description.
 - Add both redirect URIs **exactly** (they must match `SPOTIFY_REDIRECT_URI` byte-for-byte):
-  - `http://localhost:8000/mahakal/api/v1/spotify/callback` (local development)
+  - `http://127.0.0.1:8000/mahakal/api/v1/spotify/callback` (local development — Spotify rejects
+    `localhost` in redirect URIs; the loopback address must be the literal IP)
   - `https://mahakal-api-506250084783.asia-south1.run.app/mahakal/api/v1/spotify/callback` (production)
 - Copy the **Client ID** and **Client Secret**.
 

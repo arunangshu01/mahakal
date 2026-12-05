@@ -87,7 +87,8 @@ APP_URL = os.getenv('APP_URL', '/').rstrip('/')
 # Without a client id/secret the endpoints report "not configured" and the tools stay hidden.
 SPOTIFY_CLIENT_ID = os.getenv('SPOTIFY_CLIENT_ID', '')
 SPOTIFY_CLIENT_SECRET = os.getenv('SPOTIFY_CLIENT_SECRET', '')
-_spotify_api_origin = STREAM_API_ORIGIN or f'http://localhost:{PORT}'
+# Spotify rejects "localhost" redirect URIs; loopback must use the literal IP.
+_spotify_api_origin = STREAM_API_ORIGIN or f'http://127.0.0.1:{PORT}'
 SPOTIFY_REDIRECT_URI = os.getenv(
     'SPOTIFY_REDIRECT_URI', f'{_spotify_api_origin}{API_COMMON_PREFIX}/spotify/callback'
 )
